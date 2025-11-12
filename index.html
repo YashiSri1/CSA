@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Voice Predictor: Parkinson's Risk</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #6366f1; /* Indigo 500 */
+            --secondary-color: #f87171; /* Red 400 */
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            transition: all 0.3s ease;
+        }
+        .recording-pulse {
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(248, 113, 113, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div id="app-container" class="w-full max-w-lg bg-white rounded-xl shadow-2xl p-6 md:p-8 space-y-6">
+
+        <header class="text-center space-y-2">
+            <h1 class="text-3xl font-extrabold text-gray-800">Voice Risk Analyzer</h1>
+            <p class="text-sm text-indigo-600 font-semibold uppercase tracking-wider">
+                Hackathon MVP: Parkinson's Detection
+            </p>
+            <p class="text-gray-500 text-sm">
+                Record a sustained 'Aah' sound (5-10 seconds) for analysis.
+            </p>
+        </header>
+
+        <!-- Status Indicator -->
+        <div id="status-message" class="text-center p-3 rounded-lg bg-indigo-100 text-indigo-700 font-medium transition duration-300">
+            Click 'Start Recording' to begin.
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex flex-col space-y-4">
+            <button id="startButton" onclick="startRecording()"
+                class="w-full py-3 bg-indigo-600 text-white font-bold rounded-xl shadow-lg hover:bg-indigo-700 transition duration-300 transform hover:scale-[1.01] focus:outline-none focus:ring-4 focus:ring-indigo-500 focus:ring-opacity-50 disabled:opacity-50"
+            >
+                Start Recording
+            </button>
+
+            <button id="stopButton" onclick="stopRecording()" disabled
+                class="w-full py-3 bg-red-500 text-white font-bold rounded-xl shadow-lg hover:bg-red-600 transition duration-300 transform hover:scale-[1.01] focus:outline-none focus:ring-4 focus:ring-red-500 focus:ring-opacity-50 flex items-center justify-center disabled:opacity-50"
+            >
+                <div id="recording-indicator" class="w-3 h-3 bg-white rounded-full mr-3 hidden"></div>
+                Stop & Analyze
+            </button>
+        </div>
+
+        <!-- Result Card -->
+        <div id="resultCard" class="hidden border border-gray-200 rounded-xl p-5 space-y-4 mt-6 bg-white shadow-inner">
+            <h2 class="text-xl font-bold text-gray-800 border-b pb-2">Analysis Result</h2>
+            
+            <!-- Risk Score -->
+            <div class="flex justify-between items-center">
+                <span class="text-gray-600 font-medium">Prediction Label:</span>
+                <span id="predictionLabel" class="text-2xl font-extrabold text-indigo-600">...</span>
+            </div>
+
+            <div class="flex justify-between items-center">
+                <span class="text-gray-600 font-medium">Risk Score:</span>
+                <span id="riskScore" class="text-2xl font-extrabold text-indigo-600">...</span>
+            </div>
+
+            <!-- Feature Summary -->
+            <h3 class="text-lg font-semibold pt-3 border-t mt-4">Simulated Feature Metrics:</h3>
+            <div id="featureSummary" class="text-sm text-gray-700 grid grid-cols-2 gap-2">
+                <!-- Features will be injected here -->
+            </div>
+            
+            <p id="analysisDisclaimer" class="text-xs text-red-500 pt-2 border-t mt-4 font-medium">
+                *Disclaimer: The prediction logic is **simulated** for this MVP prototype. Real-world implementation requires a trained model and full DSP feature extraction.
+            </p>
+        </div>
+        
+    </div>
+
+    <script>
+        // Global variables for audio
+        let mediaRecorder;
+        let audioChunks = [];
+        let isRecording = false;
+
+        // Firebase Auth Placeholder (REQUIRED for the environment but not strictly used for this client-side app logic)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        
+        // UI Elements
+        const statusMessage = document.getElementById('status-message');
+        const startButton = document.getElementById('startButton');
+        const stopButton = document.getElementById('stopButton');
+        const recordingIndicator = document.getElementById('recording-indicator');
+        const resultCard = document.getElementById('resultCard');
+        const predictionLabel = document.getElementById('predictionLabel');
+        const riskScoreSpan = document.getElementById('riskScore');
+        const featureSummary = document.getElementById('featureSummary');
+
+        /**
+         * Utility to display a message on the UI
+         * @param {string} message - The text to display
+         * @param {string} style - The Tailwind classes for styling (e.g., 'bg-red-100 text-red-700')
+         */
+        function updateStatus(message, style = 'bg-indigo-100 text-indigo-700') {
+            statusMessage.textContent = message;
+            statusMessage.className = `text-center p-3 rounded-lg font-medium transition duration-300 ${style}`;
+        }
+
+        /**
+         * Starts the audio recording process.
+         */
+        async function startRecording() {
+            if (isRecording) return;
+            
+            // 1. Reset UI and state
+            audioChunks = [];
+            resultCard.classList.add('hidden');
+            startButton.disabled = true;
+            stopButton.disabled = false;
+            stopButton.classList.add('recording-pulse');
+            recordingIndicator.classList.remove('hidden');
+            
+            updateStatus("RECORDING... Please make a sustained 'Aah' sound.", 'bg-red-100 text-red-700');
+
+            try {
+                // Get user's microphone media stream
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+
+                mediaRecorder.ondataavailable = event => {
+                    audioChunks.push(event.data);
+                };
+
+                mediaRecorder.onstop = () => {
+                    // Create the audio blob and pass it for analysis
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+                    // Clean up the stream tracks
+                    stream.getTracks().forEach(track => track.stop());
+                    
+                    analyzeAudio(audioBlob);
+                };
+
+                mediaRecorder.start();
+                isRecording = true;
+
+            } catch (error) {
+                console.error('Error accessing microphone:', error);
+                updateStatus(`Error: Could not access microphone. ${error.name}.`, 'bg-red-200 text-red-800');
+                // Re-enable start button on error
+                startButton.disabled = false;
+                stopButton.disabled = true;
+                stopButton.classList.remove('recording-pulse');
+                recordingIndicator.classList.add('hidden');
+            }
+        }
+
+        /**
+         * Stops the recording and triggers analysis.
+         */
+        function stopRecording() {
+            if (!isRecording || !mediaRecorder) return;
+            
+            isRecording = false;
+            mediaRecorder.stop();
+            
+            // Update UI immediately
+            updateStatus("Processing audio... Feature extraction in progress.", 'bg-yellow-100 text-yellow-700');
+            startButton.disabled = true;
+            stopButton.disabled = true;
+            stopButton.classList.remove('recording-pulse');
+            recordingIndicator.classList.add('hidden');
+        }
+
+        /**
+         * Simulates the end-to-end analysis pipeline.
+         * @param {Blob} audioBlob - The recorded audio data.
+         */
+        async function analyzeAudio(audioBlob) {
+            // In a real app, this is where you'd use Librosa/Torchaudio/etc.
+            // to extract raw audio features (Fo, Jitter, Shimmer, MFCCs, HNR).
+            
+            await new Promise(resolve => setTimeout(resolve, 1500)); // Simulate processing time
+
+            // 2. Feature Extraction (Simulated)
+            const features = extractMockFeatures(audioBlob);
+            updateStatus("Features extracted. Running prediction model...", 'bg-yellow-100 text-yellow-700');
+
+            await new Promise(resolve => setTimeout(resolve, 1000)); // Simulate model prediction time
+
+            // 3. Prediction (Simulated)
+            const result = predictRisk(features);
+            
+            // 4. Display Result
+            displayResult(result, features);
+            updateStatus("Analysis Complete. Review the result below.", 'bg-green-100 text-green-700');
+            startButton.disabled = false;
+            stopButton.disabled = true;
+        }
+
+        /**
+         * Mocks the feature extraction process.
+         * In reality, this would involve complex DSP on the raw audio buffer.
+         * @param {Blob} audioBlob
+         * @returns {Object} Mock acoustic features.
+         */
+        function extractMockFeatures(audioBlob) {
+            // The simulation logic introduces small randomness to mimic real-world variation
+            const randomFactor = Math.random() * 0.1 - 0.05; // -0.05 to +0.05
+
+            return {
+                Fo_mean: (150 + randomFactor * 20).toFixed(2) + ' Hz',
+                Jitter_rel: (0.00002 + randomFactor * 0.00001).toFixed(6),
+                Shimmer_rel: (0.001 + randomFactor * 0.0005).toFixed(5),
+                HNR: (25 + randomFactor * 5).toFixed(2) + ' dB',
+                MFCC_1_mean: (25.5 + randomFactor * 3).toFixed(2),
+                N_features: audioBlob.size > 0 ? '22 (Full Set)' : '0 (Error)',
+            };
+        }
+
+        /**
+         * Mocks the prediction logic based on the simulated features.
+         * This uses a simple threshold on a random number for demonstration.
+         * In reality, this would be an array dot product with the trained model weights.
+         * @param {Object} features - The extracted features object.
+         * @returns {Object} The prediction result.
+         */
+        function predictRisk(features) {
+            // Generate a mock risk score between 0.00 and 1.00
+            const mockProbability = Math.random();
+            const riskScore = mockProbability.toFixed(3);
+            
+            let label, labelColor;
+
+            // Simple mock threshold: if probability > 0.6, label as 'High Risk' (Simulated label 1)
+            if (mockProbability > 0.6) {
+                label = 'High Risk (Simulated Label 1)';
+                labelColor = 'text-red-600';
+            } else {
+                label = 'Low Risk (Simulated Label 0)';
+                labelColor = 'text-green-600';
+            }
+
+            return { riskScore, label, labelColor };
+        }
+
+        /**
+         * Updates the result card with prediction and features.
+         * @param {Object} result - The prediction result.
+         * @param {Object} features - The mock feature summary.
+         */
+        function displayResult(result, features) {
+            predictionLabel.textContent = result.label;
+            predictionLabel.className = `text-2xl font-extrabold ${result.labelColor}`;
+
+            riskScoreSpan.textContent = result.riskScore;
+            riskScoreSpan.className = `text-2xl font-extrabold ${result.labelColor}`;
+
+            featureSummary.innerHTML = '';
+            for (const [key, value] of Object.entries(features)) {
+                featureSummary.innerHTML += `
+                    <div class="space-y-0">
+                        <div class="font-bold text-gray-900">${key.replace(/_/g, ' ')}:</div>
+                        <div class="text-xs text-gray-500">${value}</div>
+                    </div>
+                `;
+            }
+
+            resultCard.classList.remove('hidden');
+        }
+
+        // Initialize App and check for API support
+        window.onload = () => {
+            if (!navigator.mediaDevices || !window.MediaRecorder) {
+                updateStatus(
+                    "Error: Your browser does not support MediaRecorder API (needed for microphone access).",
+                    'bg-red-200 text-red-800'
+                );
+                startButton.disabled = true;
+            }
+            // Log for Firebase environment visibility
+            console.log(`App ID: ${appId}`);
+            console.log("Firebase Config:", firebaseConfig);
+        };
+    </script>
+
+</body>
+</html>
